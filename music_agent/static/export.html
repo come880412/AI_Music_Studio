@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#0a0a0a;--mute:#696969;--line:#d4d4d4;--soft:#f5f5f5;--string:#a3a3a3;--now:#b45309;--warn:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--fg:#f0f0f0;--mute:#acacac;--line:#333;--soft:#1c1c1c;--string:#5c5c5c;--now:#fbbf24;--warn:#fbbf24}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 "Segoe UI","Microsoft JhengHei UI","PingFang TC","Noto Sans TC",sans-serif}
+main{max-width:1080px;margin:auto;padding:28px 20px 60px}h1{font-size:22px;margin:0 0 2px}p{color:var(--mute);margin:0 0 18px}
+.bar{position:sticky;top:0;background:var(--bg);padding:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);z-index:1}
+audio{flex:1;min-width:260px;height:36px}select,label{font:inherit;font-size:14px;color:var(--fg)}select{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+svg{display:block}text{fill:var(--fg);font-family:Consolas,"SF Mono",ui-monospace,monospace}
+.tab-string{stroke:var(--string)}.tab-open,.tab-time,.tab-barno{fill:var(--mute);font-size:11px}.tab-open{text-anchor:end}
+.tab-bar{stroke:var(--mute)}.tab-beat{stroke:var(--line)}.tab-sec{stroke:var(--mute)}.tab-sustain{stroke:var(--fg);opacity:.28;stroke-width:3}
+.tab-chip{fill:var(--bg)}.tab-fret{font-size:13px;font-weight:600;text-anchor:middle}.tab-tech{font-size:10px;text-anchor:middle;fill:var(--mute)}
+.tab-head{stroke:var(--now);stroke-width:2}.is-sounding .tab-fret{fill:var(--now)}.is-review .tab-chip{stroke:var(--warn);stroke-dasharray:2 2}
+@media print{.bar{display:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>__TITLE__</h1>
+<p id="info"></p>
+<div class="bar"><audio id="a" controls src="media/clip.wav"></audio>
+<select id="rate" aria-label="速度"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option></select>
+<label><input type="checkbox" id="loop"> 循環</label></div>
+<div id="tab"></div>
+</main>
+<script>/*TABVIEW*/</script>
+<script>
+(function(){
+var d=__DATA__,a=document.getElementById("a"),s=d.settings;
+var issues={};d.notes.forEach(function(n){if(n.review)issues[n.id]="review"});
+var tuning=s.tuning.map(function(m){return TabView.noteName(m)}).join(" ");
+document.getElementById("info").textContent="第 6 到第 1 弦 "+tuning+(s.tuning_assumed?"（假設）":"")+"，Capo "+s.capo+(s.bpm?"，"+s.bpm+" BPM":"，依時間排版")+(Object.keys(issues).length?"。虛線框是未確認的音。":"");
+var v=TabView.create(document.getElementById("tab"),{onSeek:function(ms){a.currentTime=(ms-d.start_ms)/1000}});
+v.update({notes:d.notes,startMs:d.start_ms,endMs:d.end_ms,secPerRow:5,settings:s,issues:issues});
+document.getElementById("rate").onchange=function(){a.playbackRate=+this.value;a.preservesPitch=true};
+document.getElementById("loop").onchange=function(){a.loop=this.checked};
+(function f(){v.setTime(d.start_ms+a.currentTime*1000,!a.paused);requestAnimationFrame(f)})();
+})();
+</script>
+</body>
+</html>

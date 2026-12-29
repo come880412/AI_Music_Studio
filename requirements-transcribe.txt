@@ -1,0 +1,3 @@
+# 本機轉譜（可不裝）。basic-pitch 只取它附帶的 ONNX 權重，
+# 由 scripts/launch.py 以 --no-deps 另外安裝，避免拉進 TensorFlow。
+onnxruntime>=1.18
