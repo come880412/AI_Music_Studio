@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 import numpy as np
-from scipy.signal import argrelmax, resample_poly
+from scipy.signal import argrelmax, butter, resample_poly, sosfiltfilt
 
 SR = 22050
 HOP = 256
@@ -24,6 +24,10 @@ OVERLAP_FRAMES = 30
 MIDI_OFFSET = 21
 N_PITCH = 88
 ENERGY_TOL = 11
+# 同音緊接著再出現時，兩項都偏弱才視為延音。誤刪真音比多留一個候選更難發現，所以從嚴。
+SUSTAIN_GAP_MS = 80
+SUSTAIN_MAX_RISE_DB = 1.5
+SUSTAIN_MAX_ONSET = 0.8
 
 
 @dataclass(frozen=True)
@@ -62,7 +66,7 @@ def _model_path() -> Path | None:
 
 class BasicPitchOnnx:
     name = "Basic Pitch"
-    version = "icassp_2022-onnx-1"
+    version = "icassp_2022-onnx-2"
 
     def __init__(self) -> None:
         self._session = None
@@ -123,7 +127,42 @@ class BasicPitchOnnx:
             s, e = round(times[a] * 1000), round(times[b] * 1000)
             if e > s:
                 out.append(RawNote(max(s, 0), e, midi, round(min(1.0, max(0.0, amp)), 3)))
-        return sorted(out, key=lambda n: (n.start_ms, n.midi))
+        return merge_sustained(sorted(out, key=lambda n: (n.start_ms, n.midi)), audio, sr, onsets, times)
+
+
+def merge_sustained(
+    notes: list[RawNote], audio: np.ndarray, sr: int, onsets: np.ndarray, times: np.ndarray,
+) -> list[RawNote]:
+    """把「同音相接、該音高能量沒有上升、起音也弱」的候選併回前一個音。"""
+    mono = audio.mean(axis=1) if audio.ndim == 2 else audio
+    levels: dict[int, np.ndarray] = {}
+
+    def rise_db(midi: int, start_ms: int) -> float:
+        if midi not in levels:
+            f = 440 * 2 ** ((midi - 69) / 12)
+            band = sosfiltfilt(butter(2, [f * 0.96, f * 1.04], "band", fs=sr, output="sos"), mono)
+            k = max(1, sr // 50)
+            levels[midi] = np.convolve(band * band, np.ones(k) / k, "same") + 1e-12
+        e, i = levels[midi], start_ms * sr // 1000
+        before, after = e[max(0, i - sr * 60 // 1000) : i - sr // 100], e[i : i + sr // 10]
+        if not len(before) or not len(after):
+            return math.inf
+        return 10 * math.log10(after.max() / before.min())
+
+    out: list[RawNote] = []
+    last: dict[int, int] = {}  # midi → out 的位置
+    for n in notes:
+        j = last.get(n.midi)
+        if j is not None and abs(n.start_ms - out[j].end_ms) <= SUSTAIN_GAP_MS:
+            at = int(np.argmin(np.abs(times - n.start_ms / 1000)))
+            onset = onsets[max(0, at - 2) : at + 3, n.midi - MIDI_OFFSET].max()
+            if onset < SUSTAIN_MAX_ONSET and rise_db(n.midi, n.start_ms) < SUSTAIN_MAX_RISE_DB:
+                p = out[j]
+                out[j] = RawNote(p.start_ms, max(p.end_ms, n.end_ms), p.midi, max(p.confidence, n.confidence))
+                continue
+        last[n.midi] = len(out)
+        out.append(n)
+    return out
 
 
 def frame_times(n: int) -> np.ndarray:
